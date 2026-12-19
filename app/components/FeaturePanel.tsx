@@ -1,82 +1,86 @@
-import { motion, useMotionValue, useMotionTemplate } from "framer-motion";
+"use client";
 
-export default function FeaturePanel() {
-  const mouseX = useMotionValue(0);
-  const mouseY = useMotionValue(0);
+import Image from "next/image";
+import { motion } from "framer-motion";
+import { useCursorGlow } from "./useCursorGlow";
 
-  function handleMouseMove({ currentTarget, clientX, clientY }: React.MouseEvent) {
-    const { left, top } = currentTarget.getBoundingClientRect();
-    mouseX.set(clientX - left);
-    mouseY.set(clientY - top);
-  }
+const FEATURES = [
+  {
+    icon: "/ic_lightning.webp",
+    index: "01",
+    label: "Craft",
+    title: "Modern UI/UX Layouts",
+    detail:
+      "Responsive interfaces built with semantic HTML, modern CSS, and a system-first eye for detail.",
+  },
+  {
+    icon: "/ic_briefcase.webp",
+    index: "02",
+    label: "Build",
+    title: "Responsive Architecture",
+    detail:
+      "Component-driven React and Next.js, written for clean code, accessibility, and speed.",
+  },
+  {
+    icon: "/ic_computer.webp",
+    index: "03",
+    label: "Create",
+    title: "Creative Digital Art",
+    detail:
+      "Brand visuals and motion that give interfaces personality without losing clarity.",
+  },
+];
+
+type Feature = (typeof FEATURES)[number];
+
+function FeatureItem({ feature }: { feature: Feature }) {
+  const glow = useCursorGlow<HTMLDivElement>();
 
   return (
-    <motion.div 
-      initial={{ opacity: 0, y: 30 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.8, delay: 0.4 }}
-      whileHover={{ 
-        scale: 1.015, 
-        y: -4,
-        transition: { type: "spring", stiffness: 400, damping: 25 }
-      }}
-      onMouseMove={handleMouseMove}
-      className="feature-panel w-full my-8 md:my-12 relative rounded-3xl p-[1px] overflow-hidden group/panel cursor-pointer bg-[var(--border-color)] transition-shadow duration-500"
+    <div
+      onMouseMove={glow.onMouseMove}
+      onMouseLeave={glow.onMouseLeave}
+      className="cursor-glow gold-glow group flex items-start gap-3.5 px-5 py-5 md:px-6 md:py-6"
     >
-      <motion.div
-        aria-hidden="true"
-        className="absolute inset-0 opacity-0 group-hover/panel:opacity-100 transition-opacity duration-300 pointer-events-none z-10"
-        style={{
-          background: useMotionTemplate`
-            radial-gradient(
-              250px circle at ${mouseX}px ${mouseY}px, 
-              color-mix(in srgb, var(--accent) 45%, transparent), 
-              transparent 80%
-            )
-          `,
-        }}
-      />
-
-      <div className="w-full h-full glass-panel border-none py-6 md:py-8 rounded-[23px] relative z-20 overflow-hidden">
-        
-        <motion.div
+      <span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[var(--border-color)] bg-[var(--glass-background)] transition-all duration-300 group-hover:border-[var(--accent)] group-hover:bg-[var(--accent-soft-bg)] md:h-11 md:w-11">
+        <Image
+          src={feature.icon}
+          alt=""
           aria-hidden="true"
-          className="absolute inset-0 opacity-0 group-hover/panel:opacity-100 transition-opacity duration-500 pointer-events-none"
-          style={{
-            background: useMotionTemplate`
-              radial-gradient(
-                450px circle at ${mouseX}px ${mouseY}px, 
-                color-mix(in srgb, var(--accent) 10%, transparent), 
-                transparent 80%
-              )
-            `,
-          }}
+          width={160}
+          height={160}
+          className="icon-adaptive h-4 w-4 md:h-[18px] md:w-[18px] transition-transform duration-300 group-hover:scale-110"
         />
+      </span>
 
-        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-6 px-6 md:px-4 text-center sm:text-left">
-          <div className="flex flex-col sm:flex-row items-center gap-3 md:gap-4 group cursor-default">
-            <div className="w-10 h-10 md:w-12 md:h-12 rounded-full glass-panel flex items-center justify-center border border-[var(--border-color)] group-hover:border-[var(--accent)] transition-colors duration-300 shrink-0">
-              <img src="/ic_lightning.svg" alt="" aria-hidden="true" className="icon-adaptive w-4 h-4 md:w-5 md:h-5" />
-            </div>
-            <p className="text-xs md:text-base font-medium text-[var(--muted)] break-words">Modern <br className="hidden sm:block" /><span className="text-gold-gradient font-semibold">UI/UX Layouts</span></p>
-          </div>
-          <div className="flex flex-col sm:flex-row items-center gap-3 md:gap-4 group cursor-default">
-            <div className="w-10 h-10 md:w-12 md:h-12 rounded-full glass-panel flex items-center justify-center border border-[var(--border-color)] group-hover:border-[var(--accent)] transition-colors duration-300 shrink-0">
-              <img src="/ic_briefcase.svg" alt="" aria-hidden="true" className="icon-adaptive w-4 h-4 md:w-5 md:h-5" />
-            </div>
-            <p className="text-xs md:text-base font-medium text-[var(--muted)] break-words">Responsive <br className="hidden sm:block" /><span className="text-gold-gradient font-semibold">Architecture</span></p>
-          </div>
-          <div className="flex flex-col sm:flex-row items-center gap-3 md:gap-4 group cursor-default">
-            <div className="w-10 h-10 md:w-12 md:h-12 rounded-full glass-panel flex items-center justify-center border border-[var(--border-color)] group-hover:border-[var(--accent)] transition-colors duration-300 shrink-0">
-              <img src="/ic_computer.svg" alt="" aria-hidden="true" className="icon-adaptive w-4 h-4 md:w-5 md:h-5" />
-            </div>
-            <p className="text-xs md:text-base font-medium text-[var(--muted)] break-words">Creative <br className="hidden sm:block" /><span className="text-gold-gradient font-semibold">Digital Art</span></p>
-          </div>
-        </div>
+      <div className="min-w-0">
+        <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.2em] text-[var(--muted-subtle)]">
+          {feature.index} · {feature.label}
+        </p>
+        <p className="mt-1 text-[13px] font-semibold leading-snug tracking-tight text-[var(--foreground)] md:text-sm">
+          {feature.title}
+        </p>
+        <p className="mt-1 text-[11px] leading-relaxed text-[var(--muted)] md:text-xs">
+          {feature.detail}
+        </p>
       </div>
+    </div>
+  );
+}
 
-      <div aria-hidden="true" className="absolute inset-0 rounded-3xl border border-transparent group-hover/panel:border-[var(--accent)] transition-colors duration-500 pointer-events-none z-30" />
-      
+export default function FeaturePanel() {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 26 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.8, delay: 0.35, ease: [0.22, 1, 0.36, 1] }}
+      className="feature-panel group/panel relative mt-10 md:mt-16 w-full cursor-default overflow-hidden rounded-2xl border border-[var(--border-color)] card-surface transition-[box-shadow,border-color,transform] duration-500 hover:-translate-y-1 hover:border-[var(--accent)]/40 sm:rounded-3xl"
+    >
+      <div className="relative grid grid-cols-1 divide-y divide-[var(--border-color)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        {FEATURES.map((feature) => (
+          <FeatureItem key={feature.title} feature={feature} />
+        ))}
+      </div>
     </motion.div>
   );
 }

@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useRef, useEffect } from 'react';
-import { motion, useMotionValue, useAnimationFrame, wrap } from 'framer-motion';
+import { useEffect, useRef } from 'react';
+import type { FC } from 'react';
+import Image from 'next/image';
+import { motion, useMotionValue, useAnimationFrame, useReducedMotion, useInView, wrap } from 'framer-motion';
 
 export interface Skill {
   name: string;
@@ -11,18 +13,24 @@ export interface Skill {
 interface SkillCarouselProps {
   skills: Skill[];
   direction?: 'left' | 'right';
-  speed?: number; 
+  speed?: number;
+  /** Accessible name for the carousel region. */
+  label?: string;
 }
 
-export const SkillCarousel: React.FC<SkillCarouselProps> = ({ 
+export const SkillCarousel: FC<SkillCarouselProps> = ({ 
   skills, 
   direction = 'left', 
-  speed = 30 
+  speed = 30,
+  label,
 }) => {
+  const containerRef = useRef<HTMLDivElement>(null);
   const setRef = useRef<HTMLDivElement>(null);
   const setWidth = useRef(0);
   const isDragging = useRef(false);
-  
+  const reduceMotion = useReducedMotion();
+  const inView = useInView(containerRef, { amount: 0.1 });
+
   const baseX = useMotionValue(0);
   const baseVelocity = (direction === 'left' ? -50 : 50) * (30 / speed);
 
@@ -44,7 +52,8 @@ export const SkillCarousel: React.FC<SkillCarouselProps> = ({
   }, [baseX]);
 
   useAnimationFrame((t, delta) => {
-    if (setWidth.current === 0) return;
+    // Pause when offscreen or when the user prefers reduced motion.
+    if (setWidth.current === 0 || !inView || reduceMotion) return;
 
     let currentX = baseX.get();
     if (!isDragging.current) {
@@ -61,7 +70,12 @@ export const SkillCarousel: React.FC<SkillCarouselProps> = ({
   const sets = [0, 1, 2, 3];
 
   return (
-    <div className="relative flex w-full border-y border-[var(--border-color)] bg-[var(--panel)] overflow-hidden py-3 md:py-4 cursor-grab active:cursor-grabbing group">
+    <div
+      ref={containerRef}
+      role="group"
+      aria-label={label ? `${label} skills` : "Skill carousel"}
+      className="relative flex w-full overflow-hidden rounded-xl border border-[var(--border-color)] bg-[var(--panel)] py-3 md:py-4 cursor-grab active:cursor-grabbing group"
+    >
       <motion.div
         className="flex w-max"
         style={{ x: baseX }}
@@ -72,7 +86,8 @@ export const SkillCarousel: React.FC<SkillCarouselProps> = ({
         {sets.map((setIndex) => (
           <div 
             key={setIndex} 
-            ref={setIndex === 0 ? setRef : null} 
+            ref={setIndex === 0 ? setRef : null}
+            aria-hidden={setIndex === 0 ? undefined : true}
             className="flex gap-3 pr-3 md:gap-4 md:pr-4 lg:gap-5 lg:pr-5 w-max"
           >
             {skills.map((skill, index) => (
@@ -80,12 +95,12 @@ export const SkillCarousel: React.FC<SkillCarouselProps> = ({
                 key={index}
                 className="flex items-center space-x-2 md:space-x-3 rounded-lg border border-[var(--border-color)] bg-[var(--surface)] px-3 py-2 md:px-5 md:py-2.5 transition-colors hover:bg-[var(--glass)] hover:border-[var(--accent)] min-w-max select-none"
               >
-                <img 
-                  src={skill.image} 
+                <Image 
+                  src={`/${skill.image}`}
                   alt=""
                   aria-hidden="true"
-                  loading="lazy"
-                  decoding="async"
+                  width={144}
+                  height={144}
                   className="h-4 w-4 md:h-5 md:w-5 lg:h-6 lg:w-6 object-contain pointer-events-none"
                 />
                 <span className="text-xs md:text-sm font-medium text-[var(--foreground)] font-mono tracking-wide pointer-events-none">

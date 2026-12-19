@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useImperativeHandle, useRef } from 'react';
+import Image from 'next/image';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import { EffectCoverflow, Autoplay, A11y } from 'swiper/modules';
 import type { Swiper as SwiperType } from 'swiper';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
+import type { CarouselHandle } from './carouselControls';
 
 import 'swiper/css';
 import 'swiper/css/effect-coverflow';
@@ -24,42 +26,77 @@ interface ImageCarouselProps {
   items: CarouselItem[];
 }
 
-const ImageCarousel: React.FC<ImageCarouselProps> = ({ items }) => {
+const formatSrc = (src: string) => {
+  if (!src) return "";
+  if (src.startsWith("http://") || src.startsWith("https://") || src.startsWith("/")) {
+    return src;
+  }
+  return `/${src}`;
+};
+
+const isUrlItem = (item: CarouselItem) => item.exploreMedia?.type === "url";
+
+const getNextMediaIndex = (items: CarouselItem[], currentIndex: number, dir: number): number => {
+  let nextIdx = currentIndex;
+  for (let i = 0; i < items.length; i++) {
+    nextIdx = (nextIdx + dir + items.length) % items.length;
+    if (!isUrlItem(items[nextIdx])) {
+      return nextIdx;
+    }
+  }
+  return currentIndex;
+};
+
+const ImageCarousel = React.forwardRef<CarouselHandle, ImageCarouselProps>(({ items }, ref) => {
   const [swiperInstance, setSwiperInstance] = useState<SwiperType | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
-
-  const isUrlItem = (item: CarouselItem) => item.exploreMedia?.type === "url";
-
-  const formatSrc = (src: string) => {
-    if (!src) return "";
-    if (src.startsWith("http://") || src.startsWith("https://") || src.startsWith("/")) {
-      return src;
-    }
-    return `/${src}`;
-  };
-
-  const getNextMediaIndex = (currentIndex: number, dir: number): number => {
-    let nextIdx = currentIndex;
-    for (let i = 0; i < items.length; i++) {
-      nextIdx = (nextIdx + dir + items.length) % items.length;
-      if (!isUrlItem(items[nextIdx])) {
-        return nextIdx;
-      }
-    }
-    return currentIndex;
-  };
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const reduceMotion = useReducedMotion();
+  const isModalOpen = selectedIndex !== null;
 
   useEffect(() => {
+    if (!isModalOpen) return;
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (selectedIndex === null) return;
       if (e.key === 'Escape') setSelectedIndex(null);
-      if (e.key === 'ArrowRight') setSelectedIndex((prev) => getNextMediaIndex(prev!, 1));
-      if (e.key === 'ArrowLeft') setSelectedIndex((prev) => getNextMediaIndex(prev!, -1));
+      if (e.key === 'ArrowRight') setSelectedIndex((prev) => getNextMediaIndex(items, prev!, 1));
+      if (e.key === 'ArrowLeft') setSelectedIndex((prev) => getNextMediaIndex(items, prev!, -1));
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedIndex, items]);
+  }, [isModalOpen, items]);
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    closeButtonRef.current?.focus();
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      previouslyFocused?.focus?.();
+    };
+  }, [isModalOpen]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      next: () => {
+        if (!swiperInstance) return;
+        const last = items.length - 1;
+        swiperInstance.slideTo(swiperInstance.activeIndex >= last ? 0 : swiperInstance.activeIndex + 1);
+      },
+      prev: () => {
+        if (!swiperInstance) return;
+        const last = items.length - 1;
+        swiperInstance.slideTo(swiperInstance.activeIndex <= 0 ? last : swiperInstance.activeIndex - 1);
+      },
+    }),
+    [swiperInstance, items.length],
+  );
 
   if (!items || items.length === 0) {
     return <div className="text-[var(--foreground)] text-center p-10">No projects to display.</div>;
@@ -74,9 +111,21 @@ const ImageCarousel: React.FC<ImageCarouselProps> = ({ items }) => {
   const modalSrc = modalItem ? (modalItem.exploreMedia?.src || modalItem.image) : "";
   const mediaType = modalItem ? (modalItem.exploreMedia?.type || "image") : "image";
 
+  const activateSlide = (index: number, item: CarouselItem) => {
+    if (swiperInstance?.activeIndex === index) {
+      if (isUrlItem(item)) {
+        window.open(formatSrc(item.exploreMedia!.src), "_blank", "noopener,noreferrer");
+      } else {
+        setSelectedIndex(index);
+      }
+    } else {
+      swiperInstance?.slideTo(index);
+    }
+  };
+
   return (
     <>
-      <div className="w-full glass-panel rounded-2xl p-2 sm:p-3 font-sans relative overflow-hidden">
+      <div className="w-full glass-panel rounded-2xl p-2 sm:p-3 font-sans relative overflow-hidden border border-[var(--border-color)]">
         <Swiper
           onSwiper={setSwiperInstance}
           onSlideChange={(swiper) => setActiveIndex(swiper.activeIndex)}
@@ -93,8 +142,8 @@ const ImageCarousel: React.FC<ImageCarouselProps> = ({ items }) => {
             modifier: 1,
             slideShadows: true,
           }}
-          autoplay={{
-            delay: 2000,
+          autoplay={reduceMotion ? false : {
+            delay: 3600,
             disableOnInteraction: false,
             pauseOnMouseEnter: true,
           }}
@@ -105,26 +154,25 @@ const ImageCarousel: React.FC<ImageCarouselProps> = ({ items }) => {
           {items.map((item, index) => (
             <SwiperSlide 
               key={item.id} 
-              onClick={() => {
-                if (swiperInstance?.activeIndex === index) {
-                  if (isUrlItem(item)) {
-                    window.open(formatSrc(item.exploreMedia!.src), "_blank", "noopener,noreferrer");
-                  } else {
-                    setSelectedIndex(index); 
-                  }
-                } else {
-                  swiperInstance?.slideTo(index);
+              role="button"
+              tabIndex={0}
+              aria-label={isUrlItem(item) ? `Open ${item.name} in a new tab` : `Open ${item.name} preview`}
+              onClick={() => activateSlide(index, item)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  activateSlide(index, item);
                 }
               }}
               className="!w-[min(68vw,240px)] aspect-[5/6] sm:!w-[280px] sm:!h-[336px] md:!w-[300px] md:!h-[360px] lg:!w-[320px] lg:!h-[384px] px-2 overflow-visible group/slide cursor-pointer"
             >
               <div className="relative w-full h-full rounded-xl overflow-hidden shadow-xl bg-[var(--glass-background)] border border-[var(--border-color)]">
-                <img 
-                  src={formatSrc(item.image)} 
-                  alt={item.name} 
-                  loading="lazy"
-                  decoding="async"
-                  className="absolute inset-0 block w-full h-full object-cover transition-transform duration-700 ease-in-out group-hover/slide:scale-110 p-1 rounded-xl" 
+                <Image
+                  src={formatSrc(item.image)}
+                  alt={item.name}
+                  fill
+                  sizes="(max-width: 640px) 68vw, 320px"
+                  className="object-cover transition-transform duration-700 ease-in-out group-hover/slide:scale-110 p-1 rounded-xl"
                 />
                 
                 <div
@@ -155,14 +203,15 @@ const ImageCarousel: React.FC<ImageCarouselProps> = ({ items }) => {
         </Swiper>
 
         <div className="absolute bottom-6 left-0 right-0 flex justify-center items-center w-full z-20 pointer-events-auto">
-          <div className="bg-[var(--glass)] backdrop-blur-md px-3 py-2 rounded-full border border-[var(--border-color)] flex items-center shadow-[var(--shadow-card)]">
-            <div className="relative flex items-center" style={{ gap: '4px' }}>
+          <div className="bg-[var(--glass)] backdrop-blur-md px-2 py-1.5 sm:px-3 sm:py-2 rounded-full border border-[var(--border-color)] flex items-center shadow-[var(--shadow-card)] max-w-full">
+            <div className="relative flex flex-wrap items-center justify-center" style={{ gap: '4px' }}>
               
               {items.map((item, i) => (
                 <motion.button
                   key={item.id}
+                  type="button"
                   onClick={() => swiperInstance?.slideTo(i)}
-                  className="flex h-6 w-6 items-center justify-center cursor-pointer"
+                  className="flex h-11 w-11 items-center justify-center cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                   aria-label={`Go to slide ${i + 1}`}
                   aria-current={i === activeIndex}
                 >
@@ -188,24 +237,29 @@ const ImageCarousel: React.FC<ImageCarouselProps> = ({ items }) => {
           role="dialog"
           aria-modal="true"
           aria-label={modalItem.name}
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-[var(--background)]/95 backdrop-blur-md p-4 md:p-10 cursor-zoom-out select-none"
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/90 backdrop-blur-xl p-4 md:p-10 cursor-zoom-out select-none"
           onClick={() => setSelectedIndex(null)}
         >
           <div className="relative max-w-7xl w-full h-full flex items-center justify-center">
             
             <button 
-              className="absolute top-2 right-2 md:top-6 md:right-6 text-[var(--muted)] hover:text-[var(--accent-text)] text-5xl w-12 h-12 flex items-center justify-center z-[10000] transition-colors cursor-pointer"
+              ref={closeButtonRef}
+              type="button"
+              className="absolute top-2 right-2 md:top-6 md:right-6 text-white/65 hover:text-[var(--brand-gold-light)] text-5xl w-12 h-12 flex items-center justify-center z-[10000] transition-colors cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               onClick={() => setSelectedIndex(null)}
+              aria-label="Close media viewer"
             >
               &times;
             </button>
 
             {totalModalMedia > 1 && (
               <button
-                className="absolute left-0 md:left-4 text-[var(--foreground)]/70 hover:text-[var(--accent-text)] p-4 z-[10000] transition-colors cursor-pointer group"
+                type="button"
+                aria-label="Previous media"
+                className="absolute left-0 md:left-4 grid h-12 w-12 place-items-center text-white/65 hover:text-white z-[10000] transition-colors cursor-pointer group rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white md:h-14 md:w-14"
                 onClick={(e) => {
                   e.stopPropagation(); 
-                  setSelectedIndex((prev) => getNextMediaIndex(prev!, -1));
+                  setSelectedIndex((prev) => getNextMediaIndex(items, prev!, -1));
                 }}
               >
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-10 h-10 md:w-14 md:h-14 group-hover:-translate-x-1 transition-transform">
@@ -220,20 +274,28 @@ const ImageCarousel: React.FC<ImageCarouselProps> = ({ items }) => {
                   src={formatSrc(modalSrc)}
                   controls
                   autoPlay
+                  playsInline
+                  preload="metadata"
                   className="max-w-full max-h-[72dvh] md:max-h-[82dvh] rounded-lg shadow-2xl cursor-default"
                   onClick={(e) => e.stopPropagation()} 
                 />
               ) : (
-                <img
-                  src={formatSrc(modalSrc)}
-                  alt={modalItem.name}
-                  className="max-w-full max-h-[72dvh] md:max-h-[82dvh] object-contain rounded-lg shadow-2xl cursor-default"
-                  onClick={(e) => e.stopPropagation()} 
-                />
+                <div
+                  className="relative w-[min(92vw,1100px)] h-[72dvh] md:h-[82dvh] cursor-default"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Image
+                    src={formatSrc(modalSrc)}
+                    alt={modalItem.name}
+                    fill
+                    sizes="92vw"
+                    className="object-contain rounded-lg shadow-2xl"
+                  />
+                </div>
               )}
 
               {totalModalMedia > 0 && (
-                <p className="text-[var(--muted)] font-mono text-xs mt-4 tracking-widest">
+                <p className="text-white/60 font-mono text-xs mt-4 tracking-widest">
                   {currentModalIndex} / {totalModalMedia}
                 </p>
               )}
@@ -241,10 +303,12 @@ const ImageCarousel: React.FC<ImageCarouselProps> = ({ items }) => {
 
             {totalModalMedia > 1 && (
               <button
-                className="absolute right-0 md:right-4 text-[var(--foreground)]/70 hover:text-[var(--accent-text)] p-4 z-[10000] transition-colors cursor-pointer group"
+                type="button"
+                aria-label="Next media"
+                className="absolute right-0 md:right-4 grid h-12 w-12 place-items-center text-white/65 hover:text-white z-[10000] transition-colors cursor-pointer group rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white md:h-14 md:w-14"
                 onClick={(e) => {
                   e.stopPropagation(); 
-                  setSelectedIndex((prev) => getNextMediaIndex(prev!, 1));
+                  setSelectedIndex((prev) => getNextMediaIndex(items, prev!, 1));
                 }}
               >
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-10 h-10 md:w-14 md:h-14 group-hover:translate-x-1 transition-transform">
@@ -257,6 +321,8 @@ const ImageCarousel: React.FC<ImageCarouselProps> = ({ items }) => {
       )}
     </>
   );
-};
+});
+
+ImageCarousel.displayName = "ImageCarousel";
 
 export default ImageCarousel;

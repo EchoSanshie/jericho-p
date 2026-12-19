@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useImperativeHandle, useCallback, useRef } from "react";
+import Image from "next/image";
 import { motion, AnimatePresence, Variants } from "framer-motion";
+import type { CarouselHandle } from "./carouselControls";
 
 export interface Project {
   id: string | number;
@@ -18,89 +20,106 @@ interface ProjectGalleryProps {
   projects: Project[];
 }
 
-export const ProjectGallery: React.FC<ProjectGalleryProps> = ({ projects }) => {
+const formatSrc = (src: string) => {
+  if (!src) return "";
+  if (src.startsWith("http://") || src.startsWith("https://") || src.startsWith("/")) {
+    return src;
+  }
+  return `/${src}`;
+};
+
+const isUrlProject = (p: Project) => p.exploreMedia?.type === "url";
+
+const getNextMediaIndex = (projects: Project[], currentIndex: number, dir: number): number => {
+  let nextIdx = currentIndex;
+  for (let i = 0; i < projects.length; i++) {
+    nextIdx = (nextIdx + dir + projects.length) % projects.length;
+    if (!isUrlProject(projects[nextIdx])) {
+      return nextIdx;
+    }
+  }
+  return currentIndex;
+};
+
+const slideVariants: Variants = {
+  enter: (dir: number) => ({
+    x: dir > 0 ? 1000 : -1000,
+    opacity: 0,
+    scale: 0.95,
+    filter: "blur(8px)",
+  }),
+  center: {
+    x: 0,
+    opacity: 1,
+    scale: 1,
+    filter: "blur(0px)",
+    transition: {
+      x: { type: "spring", stiffness: 300, damping: 30 },
+      opacity: { duration: 0.4 },
+      scale: { duration: 0.4 },
+      filter: { duration: 0.3 }
+    },
+  },
+  exit: (dir: number) => ({
+    x: dir < 0 ? 1000 : -1000,
+    opacity: 0,
+    scale: 0.95,
+    filter: "blur(8px)",
+    transition: {
+      x: { type: "spring", stiffness: 300, damping: 30 },
+      opacity: { duration: 0.3 },
+    },
+  }),
+};
+
+export const ProjectGallery = React.forwardRef<CarouselHandle, ProjectGalleryProps>(
+  ({ projects }, ref) => {
   const [index, setIndex] = useState(0);
   const [direction, setDirection] = useState(0);
-  const [isHovered, setIsHovered] = useState(false);
-  
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
 
-  const slideVariants: Variants = {
-    enter: (dir: number) => ({
-      x: dir > 0 ? 1000 : -1000,
-      opacity: 0,
-      scale: 0.95,
-      filter: "blur(8px)",
-    }),
-    center: {
-      x: 0,
-      opacity: 1,
-      scale: 1,
-      filter: "blur(0px)",
-      transition: {
-        x: { type: "spring", stiffness: 300, damping: 30 },
-        opacity: { duration: 0.4 },
-        scale: { duration: 0.4 },
-        filter: { duration: 0.3 }
-      },
-    },
-    exit: (dir: number) => ({
-      x: dir < 0 ? 1000 : -1000,
-      opacity: 0,
-      scale: 0.95,
-      filter: "blur(8px)",
-      transition: {
-        x: { type: "spring", stiffness: 300, damping: 30 },
-        opacity: { duration: 0.3 },
-      },
-    }),
-  };
-
-  const isUrlProject = (p: Project) => p.exploreMedia?.type === "url";
-
-  const getNextMediaIndex = (currentIndex: number, dir: number): number => {
-    let nextIdx = currentIndex;
-    for (let i = 0; i < projects.length; i++) {
-      nextIdx = (nextIdx + dir + projects.length) % projects.length;
-      if (!isUrlProject(projects[nextIdx])) {
-        return nextIdx;
-      }
-    }
-    return currentIndex; 
-  };
-
-  const nextSlide = () => {
+  const nextSlide = useCallback(() => {
     setDirection(1);
-    setIndex((prev) => (isModalOpen ? getNextMediaIndex(prev, 1) : (prev + 1) % projects.length));
-  };
+    setIndex((prev) => (isModalOpen ? getNextMediaIndex(projects, prev, 1) : (prev + 1) % projects.length));
+  }, [isModalOpen, projects]);
 
-  const prevSlide = () => {
+  const prevSlide = useCallback(() => {
     setDirection(-1);
-    setIndex((prev) => (isModalOpen ? getNextMediaIndex(prev, -1) : (prev - 1 + projects.length) % projects.length));
-  };
+    setIndex((prev) => (isModalOpen ? getNextMediaIndex(projects, prev, -1) : (prev - 1 + projects.length) % projects.length));
+  }, [isModalOpen, projects]);
 
   useEffect(() => {
+    if (!isModalOpen) return;
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isModalOpen) return;
       if (e.key === 'Escape') setIsModalOpen(false);
       if (e.key === 'ArrowRight') nextSlide();
       if (e.key === 'ArrowLeft') prevSlide();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isModalOpen, projects.length]);
+  }, [isModalOpen, nextSlide, prevSlide]);
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    closeButtonRef.current?.focus();
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      previouslyFocused?.focus?.();
+    };
+  }, [isModalOpen]);
+
+  useImperativeHandle(ref, () => ({ next: nextSlide, prev: prevSlide }), [nextSlide, prevSlide]);
 
   if (!projects || projects.length === 0) return null;
 
   const currentProject = projects[index];
-
-  const formatSrc = (src: string) => {
-    if (!src) return "";
-    if (src.startsWith("http://") || src.startsWith("https://") || src.startsWith("/")) {
-      return src;
-    }
-    return `/${src}`;
-  };
 
   const modalSrc = currentProject.exploreMedia?.src || currentProject.image;
   const mediaType = currentProject.exploreMedia?.type || "image";
@@ -128,11 +147,7 @@ export const ProjectGallery: React.FC<ProjectGalleryProps> = ({ projects }) => {
   return (
     <>
       <div className="w-full max-w-5xl mx-auto px-4 mt-6 md:mt-8 relative">
-        <div 
-          className="relative w-full overflow-hidden rounded-2xl glass-panel p-2 md:p-3"
-          onMouseEnter={() => setIsHovered(true)}
-          onMouseLeave={() => setIsHovered(false)}
-        >
+        <div className="group relative w-full overflow-hidden rounded-2xl glass-panel p-2 md:p-3">
           <AnimatePresence initial={false} custom={direction} mode="popLayout">
             <motion.article
               key={index}
@@ -143,17 +158,13 @@ export const ProjectGallery: React.FC<ProjectGalleryProps> = ({ projects }) => {
               exit="exit"
               className="w-full flex flex-col md:flex-row p-4 sm:p-6 md:p-8 gap-6 md:gap-8 items-center md:items-stretch"
             >
-              <div 
-                className="w-full md:w-[45%] shrink-0 flex items-center justify-center overflow-hidden rounded-xl bg-[var(--glass-background)] border border-[var(--border-color)] shadow-[var(--shadow-card)]"
-              >
-                <motion.img
+              <div className="relative h-[260px] w-full shrink-0 overflow-hidden rounded-xl border border-[var(--border-color)] bg-[var(--glass-background)] shadow-[var(--shadow-card)] sm:h-[320px] md:h-[380px] md:w-[45%]">
+                <Image
                   src={formatSrc(currentProject.image)}
                   alt={currentProject.name}
-                  loading="lazy"
-                  decoding="async"
-                  className="block w-full h-auto max-h-[300px] sm:max-h-[360px] md:max-h-[400px] object-contain p-1 rounded-xl"
-                  animate={{ scale: isHovered ? 1.04 : 1 }}
-                  transition={{ duration: 0.7, ease: "easeOut" }}
+                  fill
+                  sizes="(max-width: 768px) 100vw, 45vw"
+                  className="object-contain p-1 transition-transform duration-700 ease-out group-hover:scale-[1.03]"
                 />
               </div>
 
@@ -170,7 +181,7 @@ export const ProjectGallery: React.FC<ProjectGalleryProps> = ({ projects }) => {
                     initial={{ opacity: 0, x: -20 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ delay: 0.1 }}
-                    className="text-2xl sm:text-3xl md:text-4xl font-bold text-[var(--foreground)] mt-3 md:mt-4 tracking-tight drop-shadow-md break-words text-balance"
+                    className="text-2xl sm:text-3xl md:text-4xl font-bold text-[var(--foreground)] mt-3 md:mt-4 tracking-tight break-words text-balance"
                   >
                     {currentProject.name}
                   </motion.h3>
@@ -191,8 +202,9 @@ export const ProjectGallery: React.FC<ProjectGalleryProps> = ({ projects }) => {
                   className="mt-auto pt-6 md:pt-8"
                 >
                   <button
+                    type="button"
                     onClick={handleExploreClick}
-                    className="btn-gold inline-flex w-full sm:w-auto items-center justify-center gap-2 md:gap-3 font-semibold text-xs md:text-sm px-6 py-2.5 md:px-8 md:py-3 rounded-full transition-all duration-300 hover:scale-[1.03] cursor-pointer"
+                    className="btn-gold inline-flex min-h-11 w-full sm:w-auto items-center justify-center gap-2 md:gap-3 font-semibold text-xs md:text-sm px-6 py-2.5 md:px-8 md:py-3 rounded-full transition-all duration-300 hover:scale-[1.03] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)]"
                   >
                     {buttonText} <span>&rarr;</span>
                   </button>
@@ -213,7 +225,7 @@ export const ProjectGallery: React.FC<ProjectGalleryProps> = ({ projects }) => {
                 }}
                 aria-label={`Go to project ${i + 1}`}
                 aria-current={i === index}
-                className="relative flex h-6 w-6 items-center justify-center cursor-pointer"
+                className="relative flex h-11 w-11 items-center justify-center cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 <span
                   className="block h-2 rounded-full transition-all duration-500"
@@ -225,43 +237,34 @@ export const ProjectGallery: React.FC<ProjectGalleryProps> = ({ projects }) => {
               </button>
             ))}
           </div>
-
-          <div className="flex gap-3 md:gap-4 ml-auto">
-            <button
-              onClick={prevSlide}
-              className="p-2 md:p-3 rounded-full glass-panel text-[var(--foreground)] hover:text-[var(--accent-text)] border border-[var(--border-color)] hover:border-[var(--accent)] transition-all cursor-pointer group shadow-[var(--shadow-card)] bg-[var(--panel)]"
-              aria-label="Previous Project"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4 md:w-5 md:h-5 transform group-hover:-translate-x-0.5 transition-transform"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg>
-            </button>
-            <button
-              onClick={nextSlide}
-              className="p-2 md:p-3 rounded-full glass-panel text-[var(--foreground)] hover:text-[var(--accent-text)] border border-[var(--border-color)] hover:border-[var(--accent)] transition-all cursor-pointer group shadow-[var(--shadow-card)] bg-[var(--panel)]"
-              aria-label="Next Project"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4 md:w-5 md:h-5 transform group-hover:translate-x-0.5 transition-transform"><path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" /></svg>
-            </button>
-          </div>
         </div>
       </div>
 
       {isModalOpen && (
         <div 
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-[var(--background)]/95 backdrop-blur-md p-4 md:p-10 cursor-zoom-out select-none"
+          role="dialog"
+          aria-modal="true"
+          aria-label={currentProject.name}
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/90 backdrop-blur-xl p-4 md:p-10 cursor-zoom-out select-none"
           onClick={() => setIsModalOpen(false)}
         >
           <div className="relative max-w-7xl w-full h-full flex items-center justify-center">
             
             <button 
-              className="absolute top-2 right-2 md:top-6 md:right-6 text-[var(--muted)] hover:text-[var(--foreground)] text-5xl w-12 h-12 flex items-center justify-center z-[10000] transition-colors cursor-pointer"
+              ref={closeButtonRef}
+              type="button"
+              className="absolute top-2 right-2 md:top-6 md:right-6 text-white/65 hover:text-white text-5xl w-12 h-12 flex items-center justify-center z-[10000] transition-colors cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               onClick={() => setIsModalOpen(false)}
+              aria-label="Close media viewer"
             >
               &times;
             </button>
 
             {totalModalMedia > 1 && (
               <button
-                className="absolute left-0 md:left-4 text-[var(--foreground)]/70 hover:text-[var(--foreground)] p-4 z-[10000] transition-colors cursor-pointer group"
+                type="button"
+                aria-label="Previous media"
+                className="absolute left-0 md:left-4 grid h-12 w-12 place-items-center text-white/65 hover:text-white z-[10000] transition-colors cursor-pointer group rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white md:h-14 md:w-14"
                 onClick={(e) => {
                   e.stopPropagation();
                   prevSlide();
@@ -288,22 +291,28 @@ export const ProjectGallery: React.FC<ProjectGalleryProps> = ({ projects }) => {
                       src={formatSrc(modalSrc)}
                       controls
                       autoPlay
+                      playsInline
+                      preload="metadata"
                       className="max-w-full max-h-[72dvh] md:max-h-[82dvh] rounded-lg shadow-2xl cursor-default"
                     />
                   )}
 
                   {mediaType === "image" && (
-                    <img
-                      src={formatSrc(modalSrc)}
-                      alt={currentProject.name}
-                      className="max-w-full max-h-[85vh] object-contain rounded-lg shadow-2xl cursor-default bg-[var(--panel)]"
-                    />
+                    <div className="relative h-[72dvh] w-[min(92vw,1100px)] overflow-hidden rounded-lg bg-[var(--panel)] shadow-2xl md:h-[82dvh]">
+                      <Image
+                        src={formatSrc(modalSrc)}
+                        alt={currentProject.name}
+                        fill
+                        sizes="92vw"
+                        className="object-contain"
+                      />
+                    </div>
                   )}
                 </motion.div>
               </AnimatePresence>
               
               {totalModalMedia > 0 && (
-                <p className="text-[var(--muted)] font-mono text-xs mt-4 tracking-widest bg-[var(--panel)] px-3 py-1 rounded-full">
+                <p className="text-white/60 font-mono text-xs mt-4 tracking-widest bg-white/10 px-3 py-1 rounded-full">
                   {currentModalIndex} / {totalModalMedia}
                 </p>
               )}
@@ -311,7 +320,9 @@ export const ProjectGallery: React.FC<ProjectGalleryProps> = ({ projects }) => {
 
             {totalModalMedia > 1 && (
               <button
-                className="absolute right-0 md:right-4 text-[var(--foreground)]/70 hover:text-[var(--foreground)] p-4 z-[10000] transition-colors cursor-pointer group"
+                type="button"
+                aria-label="Next media"
+                className="absolute right-0 md:right-4 grid h-12 w-12 place-items-center text-white/65 hover:text-white z-[10000] transition-colors cursor-pointer group rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white md:h-14 md:w-14"
                 onClick={(e) => {
                   e.stopPropagation();
                   nextSlide();
@@ -328,4 +339,7 @@ export const ProjectGallery: React.FC<ProjectGalleryProps> = ({ projects }) => {
       )}
     </>
   );
-};
+  },
+);
+
+ProjectGallery.displayName = "ProjectGallery";
